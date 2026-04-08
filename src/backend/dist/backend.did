@@ -1,0 +1,91 @@
+type http_request_result = 
+ record {
+   body: blob;
+   headers: vec http_header;
+   status: nat;
+ };
+type http_header = 
+ record {
+   name: text;
+   value: text;
+ };
+type WhitelistInfo = 
+ record {
+   enabled: bool;
+   principals: vec principal;
+ };
+type TransformationOutput = 
+ record {
+   body: blob;
+   headers: vec http_header;
+   status: nat;
+ };
+type TransformationInput = 
+ record {
+   context: blob;
+   response: http_request_result;
+ };
+type Timestamp = int;
+type FeedType = 
+ variant {
+   API;
+   Atom;
+   HTML;
+   JSON;
+   RSS;
+ };
+type FeedSourcePublic = 
+ record {
+   cacheTTLSeconds: nat;
+   enabled: bool;
+   feedType: FeedType;
+   id: FeedId;
+   lastFetched: opt Timestamp;
+   lastStatus: text;
+   name: text;
+   url: text;
+ };
+type FeedResponse = 
+ record {
+   content: text;
+   contentType: text;
+   fetchedAt: Timestamp;
+   fromCache: bool;
+   status: text;
+ };
+type FeedItem = 
+ record {
+   description: text;
+   link: text;
+   pubDate: text;
+   title: text;
+ };
+type FeedId = nat;
+type CacheStats = 
+ record {
+   cacheHits: nat;
+   cacheMisses: nat;
+   estimatedCycleSavings: nat;
+   totalQueries: nat;
+ };
+service : {
+  addFeed: (name: text, url: text, feedType: FeedType, cacheTTLSeconds:
+   nat) -> (FeedId);
+  addToWhitelist: ("principal": principal) -> ();
+  fetchFeed: (id: FeedId) -> (FeedResponse);
+  getAllFeeds: () -> (vec FeedSourcePublic) query;
+  getCacheStats: () -> (CacheStats) query;
+  getFeedItems: (id: FeedId) -> (variant {
+                                   err: text;
+                                   ok: vec FeedItem;
+                                 });
+  getWhitelist: () -> (WhitelistInfo) query;
+  refreshFeed: (id: FeedId) -> (FeedResponse);
+  removeFeed: (id: FeedId) -> (bool);
+  removeFromWhitelist: ("principal": principal) -> ();
+  toggleFeed: (id: FeedId, enabled: bool) -> (bool);
+  toggleWhitelist: (enabled: bool) -> ();
+  transform: (input: TransformationInput) -> (TransformationOutput) query;
+  updateFeed: (id: FeedId, name: text, url: text, feedType: FeedType,
+   cacheTTLSeconds: nat) -> (bool);
+}

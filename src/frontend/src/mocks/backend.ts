@@ -1,0 +1,73 @@
+import type { backendInterface, FeedSourcePublic, FeedType, FeedResponse, CacheStats, WhitelistInfo, TransformationOutput } from "../backend";
+
+export const mockBackend: backendInterface = {
+  addFeed: async () => BigInt(3),
+  addToWhitelist: async () => undefined,
+  fetchFeed: async (_id) => ({
+    status: "ok",
+    content: "<rss><channel><title>Sample Feed</title></channel></rss>",
+    contentType: "application/xml",
+    fetchedAt: BigInt(Date.now()),
+    fromCache: false,
+  } as FeedResponse),
+  getAllFeeds: async () => [
+    {
+      id: BigInt(0),
+      url: "https://feeds.feedburner.com/TechCrunch",
+      name: "TechCrunch",
+      cacheTTLSeconds: BigInt(300),
+      feedType: "RSS" as unknown as FeedType,
+      enabled: true,
+      lastFetched: BigInt(Date.now() - 120000),
+      lastStatus: "200 OK",
+    },
+    {
+      id: BigInt(1),
+      url: "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd",
+      name: "Bitcoin Price",
+      cacheTTLSeconds: BigInt(60),
+      feedType: "JSON" as unknown as FeedType,
+      enabled: true,
+      lastFetched: BigInt(Date.now() - 45000),
+      lastStatus: "200 OK",
+    },
+    {
+      id: BigInt(2),
+      url: "https://hnrss.org/frontpage",
+      name: "Hacker News",
+      cacheTTLSeconds: BigInt(600),
+      feedType: "RSS" as unknown as FeedType,
+      enabled: false,
+      lastFetched: BigInt(Date.now() - 900000),
+      lastStatus: "503 Service Unavailable",
+    },
+  ] as FeedSourcePublic[],
+  getCacheStats: async () => ({
+    totalQueries: BigInt(1842),
+    cacheHits: BigInt(1563),
+    cacheMisses: BigInt(279),
+    estimatedCycleSavings: BigInt(9380000),
+  } as CacheStats),
+  getWhitelist: async () => ({
+    enabled: true,
+    principals: [],
+  } as WhitelistInfo),
+  refreshFeed: async (_id) => ({
+    status: "ok",
+    content: "<rss><channel><title>Refreshed Feed</title></channel></rss>",
+    contentType: "application/xml",
+    fetchedAt: BigInt(Date.now()),
+    fromCache: false,
+  } as FeedResponse),
+  removeFeed: async () => true,
+  removeFromWhitelist: async () => undefined,
+  toggleFeed: async () => true,
+  toggleWhitelist: async () => undefined,
+  transform: async () => ({
+    status: BigInt(200),
+    body: new Uint8Array(),
+    headers: [],
+  } as TransformationOutput),
+  updateFeed: async () => true,
+  getFeedItems: async (_id) => ({ __kind__: "ok" as const, ok: [] }),
+};
