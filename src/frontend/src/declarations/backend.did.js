@@ -44,6 +44,7 @@ export const FeedItem = IDL.Record({
   'title' : IDL.Text,
   'link' : IDL.Text,
   'description' : IDL.Text,
+  'imageUrl' : IDL.Opt(IDL.Text),
   'pubDate' : IDL.Text,
 });
 export const WhitelistInfo = IDL.Record({
@@ -137,6 +138,7 @@ export const idlFactory = ({ IDL }) => {
     'title' : IDL.Text,
     'link' : IDL.Text,
     'description' : IDL.Text,
+    'imageUrl' : IDL.Opt(IDL.Text),
     'pubDate' : IDL.Text,
   });
   const WhitelistInfo = IDL.Record({

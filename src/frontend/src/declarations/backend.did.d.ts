@@ -21,6 +21,7 @@ export interface FeedItem {
   'title' : string,
   'link' : string,
   'description' : string,
+  'imageUrl' : [] | [string],
   'pubDate' : string,
 }
 export interface FeedResponse {

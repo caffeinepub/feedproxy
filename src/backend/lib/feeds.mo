@@ -53,7 +53,7 @@ module {
 
   // Extract substring between first occurrence of `open` and the following `close`.
   // Returns "" if not found.
-  func extractBetween(src : Text, open : Text, close : Text) : Text {
+  public func extractBetween(src : Text, open : Text, close : Text) : Text {
     switch (src.split(#text open).next()) {
       case null "";
       case (?_before) {
@@ -73,7 +73,7 @@ module {
   };
 
   // Extract ALL substrings between occurrences of open/close tags.
-  func extractAll(src : Text, open : Text, close : Text) : [Text] {
+  public func extractAll(src : Text, open : Text, close : Text) : [Text] {
     let results = List.empty<Text>();
     var remaining = src;
     label search loop {
@@ -104,7 +104,7 @@ module {
   };
 
   // Strip all HTML tags from a string
-  func stripTags(src : Text) : Text {
+  public func stripTags(src : Text) : Text {
     var result = "";
     var remaining = src;
     label stripLoop loop {
@@ -137,7 +137,7 @@ module {
   };
 
   // Extract attribute value: given `attr="..."` or `attr='...'` patterns
-  func extractAttr(tag : Text, attrName : Text) : Text {
+  public func extractAttr(tag : Text, attrName : Text) : Text {
     let dq = attrName # "=\"";
     let sq = attrName # "='";
     let fromDq = extractBetween(tag, dq, "\"");
@@ -147,20 +147,81 @@ module {
   };
 
   // Trim leading/trailing whitespace approximation (remove \n, \r, \t, spaces)
-  func trimText(t : Text) : Text {
-    // Use Text.trim with a char predicate
+  public func trimText(t : Text) : Text {
     t.trim(#predicate(func(c : Char) : Bool {
       c == ' ' or c == '\n' or c == '\r' or c == '\t'
     }))
   };
 
+  // Resolve a URL against a base URL (handle relative paths)
+  public func resolveUrl(href : Text, baseUrl : Text) : Text {
+    if (href.startsWith(#text "http://") or href.startsWith(#text "https://")) {
+      href
+    } else if (href.startsWith(#text "//")) {
+      // Protocol-relative
+      let proto = if (baseUrl.startsWith(#text "https")) "https:" else "http:";
+      proto # href
+    } else if (href.startsWith(#text "/")) {
+      // Absolute path — extract origin from baseUrl
+      let origin = extractOrigin(baseUrl);
+      origin # href
+    } else {
+      // Relative path — just return as-is (best effort)
+      href
+    }
+  };
+
+  // Extract "https://host" from a full URL
+  func extractOrigin(url : Text) : Text {
+    // Find the third slash (after https://)
+    let iter = url.split(#text "/");
+    switch (iter.next()) {
+      case null url;
+      case (?proto) {
+        switch (iter.next()) {
+          case null url; // empty after first /
+          case (?_empty) {
+            switch (iter.next()) {
+              case null url;
+              case (?host) proto # "//" # host;
+            };
+          };
+        };
+      };
+    };
+  };
+
+  // Extract OpenGraph image from HTML page meta tags
+  func extractOgImage(html : Text) : ?Text {
+    // <meta property="og:image" content="..."/>
+    let ogProp = extractBetween(html, "og:image", ">");
+    if (ogProp != "") {
+      let val = extractAttr(ogProp, "content");
+      if (val != "") return ?val;
+    };
+    // <meta name="twitter:image" content="..."/>
+    let twProp = extractBetween(html, "twitter:image", ">");
+    if (twProp != "") {
+      let val = extractAttr(twProp, "content");
+      if (val != "") return ?val;
+    };
+    null
+  };
+
+  // Extract first <img src> from a block of HTML
+  func extractFirstImg(block : Text) : ?Text {
+    let imgTag = extractBetween(block, "<img ", ">");
+    if (imgTag == "") return null;
+    let src = extractAttr(imgTag, "src");
+    if (src != "") ?src else null
+  };
+
   // ---- Feed parsers ----
 
-  // Parse RSS: extract <item> blocks, then title/link/description/pubDate
+  // Parse RSS: extract <item> blocks, then title/link/description/pubDate/imageUrl
   public func parseRSS(content : Text) : [Types.FeedItem] {
     let items = extractAll(content, "<item>", "</item>");
     if (items.size() == 0) {
-      // Try case-insensitive variant
       let items2 = extractAll(content, "<item ", "</item>");
       return parseRSSItems(items2);
     };
@@ -177,8 +238,42 @@ module {
       let desc2 = if (desc == "") trimText(stripTags(extractBetween(block, "<summary>", "</summary>"))) else desc;
       let date = trimText(extractBetween(block, "<pubDate>", "</pubDate>"));
       let date2 = if (date == "") trimText(extractBetween(block, "<published>", "</published>")) else date;
+
+      // Thumbnail: media:thumbnail, then enclosure image, then <img> in content
+      let imageUrl : ?Text = label findImg : ?Text {
+        // media:thumbnail url="..."
+        let mediaThumbnail = extractBetween(block, "<media:thumbnail ", "/>");
+        if (mediaThumbnail != "") {
+          let u = extractAttr(mediaThumbnail, "url");
+          if (u != "") break findImg (?u);
+        };
+        // media:thumbnail url="..." (not self-closing)
+        let mediaThumbnail2 = extractBetween(block, "<media:thumbnail ", ">");
+        if (mediaThumbnail2 != "") {
+          let u = extractAttr(mediaThumbnail2, "url");
+          if (u != "") break findImg (?u);
+        };
+        // enclosure with image type
+        let enclosureTag = extractBetween(block, "<enclosure ", "/>");
+        if (enclosureTag != "") {
+          let encType = extractAttr(enclosureTag, "type");
+          if (encType.startsWith(#text "image/")) {
+            let u = extractAttr(enclosureTag, "url");
+            if (u != "") break findImg (?u);
+          };
+        };
+        // img in description/content
+        let descContent = extractBetween(block, "<description>", "</description>");
+        let imgInDesc = extractFirstImg(descContent);
+        switch (imgInDesc) {
+          case (?u) break findImg (?u);
+          case null {};
+        };
+        null
+      };
+
       if (title != "" or link2 != "") {
-        results.add({ title; link = link2; description = desc2; pubDate = date2 });
+        results.add({ title; link = link2; description = desc2; pubDate = date2; imageUrl });
       };
     };
     results.toArray()
@@ -198,8 +293,36 @@ module {
       let desc2 = if (desc == "") trimText(stripTags(extractBetween(block, "<content>", "</content>"))) else desc;
       let date = trimText(extractBetween(block, "<published>", "</published>"));
       let date2 = if (date == "") trimText(extractBetween(block, "<updated>", "</updated>")) else date;
+
+      // Thumbnail: media:thumbnail, then img in content/summary
+      let imageUrl : ?Text = label findImg : ?Text {
+        let mediaThumbnail = extractBetween(block, "<media:thumbnail ", "/>");
+        if (mediaThumbnail != "") {
+          let u = extractAttr(mediaThumbnail, "url");
+          if (u != "") break findImg (?u);
+        };
+        let mediaThumbnail2 = extractBetween(block, "<media:thumbnail ", ">");
+        if (mediaThumbnail2 != "") {
+          let u = extractAttr(mediaThumbnail2, "url");
+          if (u != "") break findImg (?u);
+        };
+        let contentBlock = extractBetween(block, "<content>", "</content>");
+        let imgInContent = extractFirstImg(contentBlock);
+        switch (imgInContent) {
+          case (?u) break findImg (?u);
+          case null {};
+        };
+        let summaryBlock = extractBetween(block, "<summary>", "</summary>");
+        let imgInSummary = extractFirstImg(summaryBlock);
+        switch (imgInSummary) {
+          case (?u) break findImg (?u);
+          case null {};
+        };
+        null
+      };
+
       if (title != "" or link2 != "") {
-        results.add({ title; link = link2; description = desc2; pubDate = date2 });
+        results.add({ title; link = link2; description = desc2; pubDate = date2; imageUrl });
       };
     };
     results.toArray()
@@ -224,7 +347,6 @@ module {
     let objects = extractJsonObjects(content);
     let results = List.empty<Types.FeedItem>();
     for (obj in objects.vals()) {
-      // Try many common key names
       var title = jsonGetStr(obj, "title");
       if (title == "") title := jsonGetStr(obj, "name");
       if (title == "") title := jsonGetStr(obj, "heading");
@@ -247,78 +369,186 @@ module {
       if (date == "") date := jsonGetStr(obj, "created_at");
       if (date == "") date := jsonGetStr(obj, "publishedAt");
 
+      // Thumbnail
+      var imgStr = jsonGetStr(obj, "image");
+      if (imgStr == "") imgStr := jsonGetStr(obj, "banner_image");
+      if (imgStr == "") imgStr := jsonGetStr(obj, "_thumbnail");
+      if (imgStr == "") imgStr := jsonGetStr(obj, "thumbnail");
+      if (imgStr == "") imgStr := jsonGetStr(obj, "featured_image");
+      let imageUrl : ?Text = if (imgStr != "") ?imgStr else null;
+
       if (title != "" or link != "") {
-        results.add({ title; link; description = desc; pubDate = date });
+        results.add({ title; link; description = desc; pubDate = date; imageUrl });
       };
     };
     results.toArray()
   };
 
-  // Parse HTML: find article-like blocks and extract titles + links
-  // Strategy: look for <article>, <h2>, <h3> + adjacent <a href> patterns
-  public func parseHTML(content : Text) : [Types.FeedItem] {
+  // Parse HTML: find article-like blocks and extract titles + links + thumbnails
+  // Handles: <article>, divs with blog/post/card class patterns, heading+link fallback
+  public func parseHTML(content : Text, baseUrl : Text) : [Types.FeedItem] {
     let results = List.empty<Types.FeedItem>();
+
+    // Extract page-level OG image as fallback
+    let pageOgImage = extractOgImage(content);
 
     // Strategy 1: <article>...</article> blocks
     let articles = extractAll(content, "<article", "</article>");
     if (articles.size() > 0) {
       for (block in articles.vals()) {
-        let item = extractHTMLItem(block);
+        let item = extractHTMLItem(block, baseUrl, pageOgImage);
         if (item.title != "" or item.link != "") results.add(item);
       };
-      if (results.size() > 0) return results.toArray();
+      if (results.size() > 0) {
+        let arr = results.toArray();
+        return if (arr.size() > 50) arr.sliceToArray(0, 50) else arr;
+      };
     };
 
-    // Strategy 2: <h2>/<h3> headings with links nearby
-    let h2blocks = extractAll(content, "<h2", "</h2>");
-    for (block in h2blocks.vals()) {
-      let item = extractHTMLItem(block);
-      if (item.title != "" or item.link != "") results.add(item);
-    };
-
-    let h3blocks = extractAll(content, "<h3", "</h3>");
-    for (block in h3blocks.vals()) {
-      let item = extractHTMLItem(block);
-      if (item.title != "" or item.link != "") results.add(item);
-    };
-
-    // Strategy 3: generic <a href> links — collect all links with text
-    if (results.size() == 0) {
-      let aTags = extractAll(content, "<a ", "</a>");
-      for (tag in aTags.vals()) {
-        let href = extractAttr(tag, "href");
-        // Skip empty, anchor-only, or navigation links
-        if (href != "" and not href.startsWith(#text "#") and not href.startsWith(#text "javascript")) {
-          let text = trimText(stripTags(tag));
-          if (text != "") {
-            results.add({ title = text; link = href; description = ""; pubDate = "" });
+    // Strategy 2: divs with blog/post/card/entry class patterns
+    let classPatterns = ["post-item", "blog-item", "blog-post", "article-item", "entry-item", "card-item", "post ", "article ", "entry ", "card "];
+    for (pat in classPatterns.vals()) {
+      if (results.size() == 0) {
+        let divBlocks = extractAll(content, "<div class=\"" # pat, "</div>");
+        for (block in divBlocks.vals()) {
+          let item = extractHTMLItem(block, baseUrl, pageOgImage);
+          if (item.title != "" or item.link != "") results.add(item);
+        };
+        // Also try single-quote variant
+        if (results.size() == 0) {
+          let divBlocks2 = extractAll(content, "<div class='" # pat, "</div>");
+          for (block in divBlocks2.vals()) {
+            let item = extractHTMLItem(block, baseUrl, pageOgImage);
+            if (item.title != "" or item.link != "") results.add(item);
           };
         };
       };
     };
 
-    results.toArray()
+    if (results.size() > 0) {
+      let arr = results.toArray();
+      return if (arr.size() > 50) arr.sliceToArray(0, 50) else arr;
+    };
+
+    // Strategy 3: <h2>/<h3> headings with links nearby
+    let h2blocks = extractAll(content, "<h2", "</h2>");
+    for (block in h2blocks.vals()) {
+      let item = extractHTMLItem(block, baseUrl, pageOgImage);
+      if (item.title != "" or item.link != "") results.add(item);
+    };
+
+    let h3blocks = extractAll(content, "<h3", "</h3>");
+    for (block in h3blocks.vals()) {
+      let item = extractHTMLItem(block, baseUrl, pageOgImage);
+      if (item.title != "" or item.link != "") results.add(item);
+    };
+
+    // Strategy 4: generic <a href> links — collect all links with text
+    if (results.size() == 0) {
+      let aTags = extractAll(content, "<a ", "</a>");
+      for (tag in aTags.vals()) {
+        let href = extractAttr(tag, "href");
+        if (href != "" and not href.startsWith(#text "#") and not href.startsWith(#text "javascript")) {
+          let text = trimText(stripTags(tag));
+          if (text != "") {
+            let resolvedHref = resolveUrl(href, baseUrl);
+            results.add({ title = text; link = resolvedHref; description = ""; pubDate = ""; imageUrl = null });
+          };
+        };
+      };
+    };
+
+    let arr = results.toArray();
+    if (arr.size() > 50) arr.sliceToArray(0, 50) else arr
   };
 
-  func extractHTMLItem(block : Text) : Types.FeedItem {
+  func extractHTMLItem(block : Text, baseUrl : Text, pageFallbackImg : ?Text) : Types.FeedItem {
     // Extract the first <a href> link
     let aContent = extractBetween(block, "<a ", "</a>");
-    let link = if (aContent != "") extractAttr(aContent, "href") else "";
+    let rawHref = if (aContent != "") extractAttr(aContent, "href") else "";
+    let link = if (rawHref != "") resolveUrl(rawHref, baseUrl) else "";
+
     // Title: text inside the <a> or heading text
     let linkText = trimText(stripTags(aContent));
-    // Also check for standalone title text
     let h2text = trimText(stripTags(extractBetween(block, "<h2", "</h2>")));
     let h3text = trimText(stripTags(extractBetween(block, "<h3", "</h3>")));
+    let h4text = trimText(stripTags(extractBetween(block, "<h4", "</h4>")));
     let title = if (linkText != "") linkText
       else if (h2text != "") h2text
       else if (h3text != "") h3text
+      else if (h4text != "") h4text
       else trimText(stripTags(block));
+
     // Description: first <p> content
     let desc = trimText(stripTags(extractBetween(block, "<p>", "</p>")));
     let desc2 = if (desc == "") trimText(stripTags(extractBetween(block, "<p ", "</p>"))) else desc;
+
     // Date: look for time/datetime attributes
     let timeTag = extractBetween(block, "<time", "</time>");
-    let date = if (timeTag != "") extractAttr(timeTag, "datetime") else "";
-    { title; link; description = desc2; pubDate = date }
+    let date = if (timeTag != "") {
+      let dt = extractAttr(timeTag, "datetime");
+      if (dt != "") dt else trimText(stripTags(timeTag))
+    } else "";
+    // Also try meta date patterns
+    let date2 = if (date == "") trimText(extractBetween(block, "published_at", "\"")) else date;
+
+    // Thumbnail: og:image in block, then <img src>, then page fallback
+    let imageUrl : ?Text = label findImg : ?Text {
+      // Block-level og:image meta
+      let ogImg = extractOgImage(block);
+      switch (ogImg) {
+        case (?u) break findImg (?u);
+        case null {};
+      };
+      // <img src> in block
+      let imgInBlock = extractFirstImg(block);
+      switch (imgInBlock) {
+        case (?u) {
+          let resolved = resolveUrl(u, baseUrl);
+          break findImg (?resolved);
+        };
+        case null {};
+      };
+      // Page-level fallback OG image
+      pageFallbackImg
+    };
+
+    { title; link; description = desc2; pubDate = date2; imageUrl }
+  };
+
+  // ---- Feed discovery helpers ----
+
+  // Return candidate URLs to try when discovering real feeds from an HTML page URL
+  public func feedDiscoveryCandidates(url : Text) : [Text] {
+    // Strip trailing slash
+    let base = if (url.endsWith(#text "/")) {
+      switch (url.stripEnd(#text "/")) {
+        case (?s) s;
+        case null url;
+      }
+    } else url;
+
+    [
+      base # ".atom",
+      base # "/feed.atom",
+      base # "/feed",
+      base # "/feed.xml",
+      base # "/rss.xml",
+      base # "/rss",
+    ]
+  };
+
+  // Detect feed type from content string (simple heuristic)
+  public func detectFeedType(content : Text) : ?Types.FeedType {
+    let lower = content.toLower();
+    if (lower.contains(#text "<rss") or lower.contains(#text "<channel>")) {
+      ?#RSS
+    } else if (lower.contains(#text "<feed") and lower.contains(#text "xmlns")) {
+      ?#Atom
+    } else if (lower.startsWith(#text "{") or lower.startsWith(#text "[")) {
+      ?#JSON
+    } else {
+      null
+    }
   };
 };

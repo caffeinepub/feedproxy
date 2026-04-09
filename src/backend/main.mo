@@ -1,11 +1,11 @@
 import Types "types/common";
 import FeedsApi "mixins/feeds-api";
-import Migration "migration";
+
 import List "mo:core/List";
 import Map "mo:core/Map";
 import Set "mo:core/Set";
 
-(with migration = Migration.run)
+
 actor {
   let feeds = List.empty<Types.FeedSource>();
   let responseCache = Map.empty<Types.FeedId, Types.CachedResponse>();

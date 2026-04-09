@@ -38,6 +38,9 @@ mixin (
     feedType : Types.FeedType,
     cacheTTLSeconds : Nat,
   ) : async Types.FeedId {
+    if (not url.startsWith(#text "http")) {
+      Runtime.trap("Invalid URL: must start with http or https");
+    };
     let id = counters.nextFeedId;
     counters.nextFeedId += 1;
     let feed : Types.FeedSource = {
@@ -199,6 +202,23 @@ mixin (
 
   // ---- Feed items: fetch + parse ----
 
+  // Attempt to discover a real RSS/Atom/JSON feed from an HTML URL.
+  // Returns the content and detected type if found, null otherwise.
+  func tryDiscoverFeed(baseUrl : Text) : async ?(Text, Types.FeedType) {
+    let candidates = FeedsLib.feedDiscoveryCandidates(baseUrl);
+    var discovered : ?(Text, Types.FeedType) = null;
+    label discover for (candidateUrl in candidates.vals()) {
+      try {
+        let c = await OutCall.httpGetRequest(candidateUrl, [], transform);
+        switch (FeedsLib.detectFeedType(c)) {
+          case (?ft) { discovered := ?(c, ft); break discover };
+          case null {};
+        };
+      } catch (_e) {};
+    };
+    discovered
+  };
+
   public shared ({ caller }) func getFeedItems(id : Types.FeedId) : async { #ok : [Types.FeedItem]; #err : Text } {
     requireWhitelisted(caller);
 
@@ -209,42 +229,82 @@ mixin (
 
     if (not feed.enabled) return #err("Feed is disabled");
 
-    // Reuse fetchFeed cache logic — get content
     counters.totalQueries += 1;
 
-    let content : Text = switch (responseCache.get(id)) {
-      case (?cached) {
-        if (FeedsLib.isCacheValid(feed, cached)) {
-          counters.cacheHits += 1;
-          cached.content;
-        } else {
-          counters.cacheMisses += 1;
-          let fetched = try {
-            await OutCall.httpGetRequest(feed.url, [], transform);
-          } catch (_e) {
-            feed.lastStatus := "error";
-            return #err("HTTP outcall failed: could not reach " # feed.url);
+    // For HTML feeds, try to auto-discover a real RSS/Atom/JSON feed first
+    // (Shopify /blogs/ pages typically expose .atom feeds)
+    var discoveredContent : ?Text = null;
+
+    switch (feed.feedType) {
+      case (#HTML) {
+        let discovery = await tryDiscoverFeed(feed.url);
+        switch (discovery) {
+          case (?(content, foundType)) {
+            // Update feed type and cache the discovered content
+            feed.feedType := foundType;
+            let now = Time.now();
+            responseCache.add(id, {
+              content;
+              contentType = FeedsLib.contentTypeOf(foundType);
+              fetchedAt = now;
+            });
+            feed.lastFetched := ?now;
+            feed.lastStatus := "ok (discovered " # FeedsLib.contentTypeOf(foundType) # ")";
+            discoveredContent := ?content;
           };
-          let now = Time.now();
-          responseCache.add(id, { content = fetched; contentType = FeedsLib.contentTypeOf(feed.feedType); fetchedAt = now });
-          feed.lastFetched := ?now;
-          feed.lastStatus := "ok";
-          fetched;
+          case null {};
         };
       };
+      case _ {};
+    };
+
+    // Get content: from discovery, then cache, then fresh fetch
+    let content : Text = switch (discoveredContent) {
+      case (?c) c;
       case null {
-        counters.cacheMisses += 1;
-        let fetched = try {
-          await OutCall.httpGetRequest(feed.url, [], transform);
-        } catch (_e) {
-          feed.lastStatus := "error";
-          return #err("HTTP outcall failed: could not reach " # feed.url);
+        switch (responseCache.get(id)) {
+          case (?cached) {
+            if (FeedsLib.isCacheValid(feed, cached)) {
+              counters.cacheHits += 1;
+              cached.content;
+            } else {
+              counters.cacheMisses += 1;
+              let fetched = try {
+                await OutCall.httpGetRequest(feed.url, [], transform);
+              } catch (_e) {
+                feed.lastStatus := "error: HTTP outcall failed";
+                return #err("HTTP outcall failed: could not reach " # feed.url);
+              };
+              if (fetched == "") {
+                feed.lastStatus := "error: empty response";
+                return #err("Empty response from " # feed.url # " — the page may be blocking automated requests");
+              };
+              let now = Time.now();
+              responseCache.add(id, { content = fetched; contentType = FeedsLib.contentTypeOf(feed.feedType); fetchedAt = now });
+              feed.lastFetched := ?now;
+              feed.lastStatus := "ok";
+              fetched;
+            };
+          };
+          case null {
+            counters.cacheMisses += 1;
+            let fetched = try {
+              await OutCall.httpGetRequest(feed.url, [], transform);
+            } catch (_e) {
+              feed.lastStatus := "error: HTTP outcall failed";
+              return #err("HTTP outcall failed: could not reach " # feed.url);
+            };
+            if (fetched == "") {
+              feed.lastStatus := "error: empty response";
+              return #err("Empty response from " # feed.url # " — the page may be blocking automated requests");
+            };
+            let now = Time.now();
+            responseCache.add(id, { content = fetched; contentType = FeedsLib.contentTypeOf(feed.feedType); fetchedAt = now });
+            feed.lastFetched := ?now;
+            feed.lastStatus := "ok";
+            fetched;
+          };
         };
-        let now = Time.now();
-        responseCache.add(id, { content = fetched; contentType = FeedsLib.contentTypeOf(feed.feedType); fetchedAt = now });
-        feed.lastFetched := ?now;
-        feed.lastStatus := "ok";
-        fetched;
       };
     };
 
@@ -253,11 +313,11 @@ mixin (
       case (#Atom) FeedsLib.parseAtom(content);
       case (#JSON) FeedsLib.parseJSON(content);
       case (#API) FeedsLib.parseJSON(content);
-      case (#HTML) FeedsLib.parseHTML(content);
+      case (#HTML) FeedsLib.parseHTML(content, feed.url);
     };
 
     if (items.size() == 0) {
-      #err("No items could be parsed from the feed. The page may use a format not yet supported or the content structure may be unusual.")
+      #err("No articles could be extracted from " # feed.url # ". The page structure may not be supported — try adding it as an RSS or Atom feed if one exists.")
     } else {
       #ok(items)
     };

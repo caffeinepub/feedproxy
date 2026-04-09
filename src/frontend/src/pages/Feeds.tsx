@@ -12,12 +12,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   useAddFeed,
   useFeeds,
+  usePreviewFeed,
   useRefreshFeed,
   useRemoveFeed,
   useToggleFeed,
 } from "@/hooks/useBackend";
 import { cn } from "@/lib/utils";
 import {
+  type FeedItem,
   type FeedSource,
   type FeedType,
   formatTimestamp,
@@ -25,8 +27,12 @@ import {
 } from "@/types";
 import { Link } from "@tanstack/react-router";
 import {
+  AlertCircle,
   Check,
+  CheckCircle2,
   Eye,
+  FlaskConical,
+  Image,
   Plus,
   RefreshCw,
   Rss,
@@ -46,16 +52,91 @@ const FEED_TYPES: { value: FeedType; label: string }[] = [
   { value: "api", label: "API" },
 ];
 
+// ─── Preview Article Mini-card ─────────────────────────────────────────────────
+
+function PreviewArticleCard({ item }: { item: FeedItem }) {
+  return (
+    <div className="flex gap-3 items-start py-2.5 border-b border-border/30 last:border-0">
+      {/* Thumbnail */}
+      <div className="shrink-0">
+        {item.imageUrl ? (
+          <img
+            src={item.imageUrl}
+            alt=""
+            className="w-14 h-10 object-cover rounded"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = "none";
+            }}
+          />
+        ) : (
+          <div className="w-14 h-10 rounded bg-muted/60 flex items-center justify-center">
+            <Image className="w-4 h-4 text-muted-foreground/40" />
+          </div>
+        )}
+      </div>
+      {/* Info */}
+      <div className="flex-1 min-w-0">
+        <p className="text-xs font-medium text-foreground line-clamp-1 leading-snug">
+          {item.title || "Untitled"}
+        </p>
+        {item.pubDate && (
+          <p className="text-xs text-muted-foreground mt-0.5">{item.pubDate}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Add Feed Form ─────────────────────────────────────────────────────────────
+
 interface AddFeedFormProps {
   onClose: () => void;
 }
 
+type PreviewState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "success"; items: FeedItem[] }
+  | { status: "error"; message: string };
+
 function AddFeedForm({ onClose }: AddFeedFormProps) {
   const addFeed = useAddFeed();
+  const previewFeed = usePreviewFeed();
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
-  const [feedType, setFeedType] = useState<FeedType>("rss");
+  const [feedType, setFeedType] = useState<FeedType>("html");
   const [ttl, setTtl] = useState("300");
+  const [preview, setPreview] = useState<PreviewState>({ status: "idle" });
+
+  const handleTestPreview = async () => {
+    if (!url.trim()) {
+      toast.error("Enter a URL first");
+      return;
+    }
+    setPreview({ status: "loading" });
+    previewFeed.mutate(
+      { url: url.trim(), feedType },
+      {
+        onSuccess: (items) => {
+          if (items.length === 0) {
+            setPreview({
+              status: "error",
+              message:
+                "No articles found. The URL may not contain parseable content, or may require a different feed type.",
+            });
+          } else {
+            setPreview({ status: "success", items });
+          }
+        },
+        onError: (err) => {
+          setPreview({
+            status: "error",
+            message: err instanceof Error ? err.message : "Unknown error",
+          });
+        },
+      },
+    );
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,7 +188,7 @@ function AddFeedForm({ onClose }: AddFeedFormProps) {
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="FinancialTimes_NY"
+              placeholder="T3kno Logic News"
               className="w-full h-8 bg-muted/40 border border-input rounded px-2.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-ring font-mono"
               data-ocid="feed-name-input"
               required
@@ -124,8 +205,11 @@ function AddFeedForm({ onClose }: AddFeedFormProps) {
               id="feed-url"
               type="url"
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://example.com/feed.xml"
+              onChange={(e) => {
+                setUrl(e.target.value);
+                if (preview.status !== "idle") setPreview({ status: "idle" });
+              }}
+              placeholder="https://t3kno-logic.xyz/blogs/news"
               className="w-full h-8 bg-muted/40 border border-input rounded px-2.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-ring font-mono"
               data-ocid="feed-url-input"
               required
@@ -141,7 +225,10 @@ function AddFeedForm({ onClose }: AddFeedFormProps) {
             <select
               id="feed-type"
               value={feedType}
-              onChange={(e) => setFeedType(e.target.value as FeedType)}
+              onChange={(e) => {
+                setFeedType(e.target.value as FeedType);
+                if (preview.status !== "idle") setPreview({ status: "idle" });
+              }}
               className="w-full h-8 bg-muted/40 border border-input rounded px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring font-mono"
               data-ocid="feed-type-select"
             >
@@ -171,9 +258,55 @@ function AddFeedForm({ onClose }: AddFeedFormProps) {
             />
           </div>
         </div>
+
+        {/* Preview result panel */}
+        {preview.status === "success" && (
+          <div
+            className="rounded-lg border border-success/30 bg-success/5 p-3"
+            data-ocid="feed-preview-success"
+          >
+            <div className="flex items-center gap-1.5 mb-2">
+              <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
+              <span className="text-xs font-medium text-success">
+                {preview.items.length} article
+                {preview.items.length !== 1 ? "s" : ""} found
+              </span>
+            </div>
+            <div className="divide-y divide-border/20">
+              {preview.items.slice(0, 3).map((item, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: preview list
+                <PreviewArticleCard key={i} item={item} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {preview.status === "error" && (
+          <div
+            className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 flex items-start gap-2"
+            data-ocid="feed-preview-error"
+          >
+            <AlertCircle className="w-3.5 h-3.5 text-destructive shrink-0 mt-0.5" />
+            <p className="text-xs text-destructive leading-relaxed">
+              {preview.message}
+            </p>
+          </div>
+        )}
+
         <div className="flex items-center justify-end gap-2 pt-1">
           <AppButton type="button" variant="ghost" size="sm" onClick={onClose}>
             Cancel
+          </AppButton>
+          <AppButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleTestPreview}
+            loading={preview.status === "loading"}
+            data-ocid="feed-preview-btn"
+          >
+            <FlaskConical className="w-3 h-3" />
+            Test & Preview
           </AppButton>
           <AppButton
             type="submit"
@@ -190,6 +323,8 @@ function AddFeedForm({ onClose }: AddFeedFormProps) {
     </AppCard>
   );
 }
+
+// ─── Feed Table Row ────────────────────────────────────────────────────────────
 
 function FeedCard({ feed }: { feed: FeedSource }) {
   const toggle = useToggleFeed();
@@ -316,6 +451,8 @@ function FeedCard({ feed }: { feed: FeedSource }) {
   );
 }
 
+// ─── Feeds Page ────────────────────────────────────────────────────────────────
+
 export function FeedsPage() {
   const { data: feeds = [], isLoading } = useFeeds();
   const [showAdd, setShowAdd] = useState(false);
@@ -336,6 +473,7 @@ export function FeedsPage() {
     "Last Sync",
     "actions",
   ] as const;
+
   return (
     <div className="space-y-4 max-w-6xl">
       {showAdd && <AddFeedForm onClose={() => setShowAdd(false)} />}
@@ -385,7 +523,7 @@ export function FeedsPage() {
             description={
               search
                 ? "Try a different search term."
-                : "Add your first feed source to start proxying and aggregating external data."
+                : "Add your first feed source. Use 'Test & Preview' to verify articles load before saving."
             }
             compact
             action={

@@ -275,6 +275,17 @@ interface BackendFeedItem {
   link: string;
   description: string;
   pubDate: string;
+  imageUrl?: string;
+}
+
+function mapFeedItem(item: BackendFeedItem): FeedItem {
+  return {
+    title: item.title,
+    link: item.link,
+    description: item.description,
+    pubDate: item.pubDate,
+    imageUrl: item.imageUrl ?? undefined,
+  };
 }
 
 export function useGetFeedItems(feedId: FeedId | undefined) {
@@ -293,14 +304,54 @@ export function useGetFeedItems(feedId: FeedId | undefined) {
       };
       const result = await a.getFeedItems(BigInt(feedId));
       if (result.__kind__ === "err") throw new Error(result.err);
-      return result.ok.map((item) => ({
-        title: item.title,
-        link: item.link,
-        description: item.description,
-        pubDate: item.pubDate,
-      }));
+      return result.ok.map(mapFeedItem);
     },
     enabled: !!actor && !isFetching && !!feedId,
+  });
+}
+
+// ─── Preview Feed (by URL — no saved feed ID needed) ──────────────────────────
+
+export function usePreviewFeed() {
+  const { actor } = useActor(createActor);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (args: {
+      url: string;
+      feedType: FeedType;
+    }): Promise<FeedItem[]> => {
+      if (!actor) throw new Error("Actor not ready");
+      // We add a temporary feed, fetch its items, then remove it
+      const a = actor as unknown as {
+        addFeed: (
+          name: string,
+          url: string,
+          feedType: BackendFeedType,
+          ttl: bigint,
+        ) => Promise<bigint>;
+        getFeedItems: (
+          id: bigint,
+        ) => Promise<
+          | { __kind__: "ok"; ok: BackendFeedItem[] }
+          | { __kind__: "err"; err: string }
+        >;
+        removeFeed: (id: bigint) => Promise<boolean>;
+      };
+      const feedId = await a.addFeed(
+        `__preview_${Date.now()}`,
+        args.url,
+        toBackendFeedType(args.feedType),
+        BigInt(60),
+      );
+      try {
+        const result = await a.getFeedItems(feedId);
+        if (result.__kind__ === "err") throw new Error(result.err);
+        return result.ok.map(mapFeedItem);
+      } finally {
+        await a.removeFeed(feedId).catch(() => undefined);
+        queryClient.invalidateQueries({ queryKey: queryKeys.feeds });
+      }
+    },
   });
 }
 

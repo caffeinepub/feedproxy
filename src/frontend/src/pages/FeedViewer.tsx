@@ -16,10 +16,36 @@ import {
   ArrowLeft,
   Calendar,
   ExternalLink,
+  Image,
+  Newspaper,
   RefreshCw,
   Rss,
 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
+
+// ─── Article Thumbnail ─────────────────────────────────────────────────────────
+
+function ArticleThumbnail({ src, alt }: { src?: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    return (
+      <div className="shrink-0 w-full h-40 sm:w-[120px] sm:h-[80px] rounded-md bg-muted/60 flex items-center justify-center">
+        <Newspaper className="w-5 h-5 text-muted-foreground/30" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setFailed(true)}
+      className="shrink-0 w-full h-40 sm:w-[120px] sm:h-[80px] object-cover rounded-md bg-muted/60"
+    />
+  );
+}
 
 // ─── Article Card ──────────────────────────────────────────────────────────────
 
@@ -29,32 +55,38 @@ function ArticleCard({ item }: { item: FeedItem }) {
     ? item.description
         .replace(/<[^>]+>/g, "")
         .trim()
-        .slice(0, 200)
+        .slice(0, 220)
     : null;
 
-  return (
+  const cardContent = (
     <div
-      className="border border-border/40 rounded-lg p-4 bg-card hover:border-border transition-colors"
+      className="border border-border/40 rounded-lg bg-card hover:border-border hover:shadow-sm transition-all duration-200 overflow-hidden cursor-pointer"
       data-ocid="article-card"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex-1 min-w-0">
-          {item.link ? (
-            <a
-              href={item.link}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group inline-flex items-start gap-1 text-sm font-medium text-foreground hover:text-primary transition-colors"
-              data-ocid="article-link"
-            >
-              <span className="line-clamp-2">{item.title || "Untitled"}</span>
-              <ExternalLink className="w-3 h-3 shrink-0 mt-0.5 opacity-0 group-hover:opacity-60 transition-opacity" />
-            </a>
-          ) : (
-            <span className="text-sm font-medium text-foreground line-clamp-2">
+      {/* Mobile: image on top; Desktop: image on left */}
+      <div className="flex flex-col sm:flex-row gap-0 sm:gap-3 sm:p-4">
+        {/* Thumbnail — full-width on mobile, fixed sidebar on desktop */}
+        <div className="sm:shrink-0">
+          <div className="sm:hidden">
+            {item.imageUrl ? (
+              <ArticleThumbnailFull src={item.imageUrl} alt={item.title} />
+            ) : null}
+          </div>
+          <div className="hidden sm:block">
+            <ArticleThumbnail src={item.imageUrl} alt={item.title} />
+          </div>
+        </div>
+
+        {/* Content */}
+        <div className="flex-1 min-w-0 p-3 sm:p-0">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-sm font-medium text-foreground line-clamp-2 leading-snug">
               {item.title || "Untitled"}
             </span>
-          )}
+            {item.link && (
+              <ExternalLink className="w-3.5 h-3.5 shrink-0 text-muted-foreground/50 mt-0.5" />
+            )}
+          </div>
           {hasDate && (
             <div className="flex items-center gap-1 mt-1.5 text-xs text-muted-foreground">
               <Calendar className="w-3 h-3" />
@@ -62,13 +94,44 @@ function ArticleCard({ item }: { item: FeedItem }) {
             </div>
           )}
           {snippet && (
-            <p className="mt-2 text-xs text-muted-foreground leading-relaxed line-clamp-3">
+            <p className="mt-2 text-xs text-muted-foreground leading-relaxed line-clamp-2">
               {snippet}
             </p>
           )}
         </div>
       </div>
     </div>
+  );
+
+  if (item.link) {
+    return (
+      <a
+        href={item.link}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block"
+        data-ocid="article-link"
+      >
+        {cardContent}
+      </a>
+    );
+  }
+
+  return cardContent;
+}
+
+// Full-width thumbnail for mobile (lazy loaded)
+function ArticleThumbnailFull({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setFailed(true)}
+      className="w-full h-44 object-cover"
+      loading="lazy"
+    />
   );
 }
 
@@ -92,9 +155,11 @@ export function FeedViewerPage() {
     });
   };
 
+  const withThumbnail = items.filter((i) => i.imageUrl).length;
+
   return (
     <div className="space-y-4 max-w-4xl">
-      {/* Back nav + header */}
+      {/* Back nav */}
       <div className="flex items-center gap-3">
         <Link to="/feeds">
           <AppButton variant="ghost" size="sm" data-ocid="feed-viewer-back-btn">
@@ -132,7 +197,7 @@ export function FeedViewerPage() {
           {isLoading ? (
             <div className="space-y-3">
               {(["a", "b", "c", "d", "e"] as const).map((k) => (
-                <Skeleton key={k} className="h-20 rounded-lg" />
+                <Skeleton key={k} className="h-24 rounded-lg" />
               ))}
             </div>
           ) : error ? (
@@ -147,7 +212,7 @@ export function FeedViewerPage() {
             <EmptyState
               icon={Rss}
               title="No articles found"
-              description="This feed hasn't been fetched yet, or it returned no items. Try refreshing."
+              description="This feed hasn't been fetched yet, or returned no items. Try refreshing."
               compact
               action={
                 <AppButton
@@ -164,9 +229,17 @@ export function FeedViewerPage() {
             />
           ) : (
             <div className="space-y-2.5" data-ocid="article-list">
-              <p className="text-xs text-muted-foreground mb-3">
-                {items.length} article{items.length !== 1 ? "s" : ""}
-              </p>
+              <div className="flex items-center gap-3 mb-3">
+                <p className="text-xs text-muted-foreground">
+                  {items.length} article{items.length !== 1 ? "s" : ""}
+                  {withThumbnail > 0 && (
+                    <span className="ml-1.5 inline-flex items-center gap-0.5">
+                      · <Image className="w-3 h-3 inline" /> {withThumbnail}{" "}
+                      with thumbnail
+                    </span>
+                  )}
+                </p>
+              </div>
               {items.map((item, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: items may lack unique keys
                 <ArticleCard key={`${item.link}-${i}`} item={item} />

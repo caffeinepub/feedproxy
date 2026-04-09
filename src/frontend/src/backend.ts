@@ -124,6 +124,7 @@ export interface FeedItem {
     title: string;
     link: string;
     description: string;
+    imageUrl?: string;
     pubDate: string;
 }
 export interface CacheStats {
@@ -377,14 +378,41 @@ export class Backend implements backendInterface {
         }
     }
 }
+function from_candid_FeedItem_n11(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _FeedItem): FeedItem {
+    return from_candid_record_n12(_uploadFile, _downloadFile, value);
+}
 function from_candid_FeedSourcePublic_n4(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _FeedSourcePublic): FeedSourcePublic {
     return from_candid_record_n5(_uploadFile, _downloadFile, value);
 }
 function from_candid_FeedType_n6(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _FeedType): FeedType {
     return from_candid_variant_n7(_uploadFile, _downloadFile, value);
 }
+function from_candid_opt_n13(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [string]): string | null {
+    return value.length === 0 ? null : value[0];
+}
 function from_candid_opt_n8(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [_Timestamp]): Timestamp | null {
     return value.length === 0 ? null : value[0];
+}
+function from_candid_record_n12(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
+    title: string;
+    link: string;
+    description: string;
+    imageUrl: [] | [string];
+    pubDate: string;
+}): {
+    title: string;
+    link: string;
+    description: string;
+    imageUrl?: string;
+    pubDate: string;
+} {
+    return {
+        title: value.title,
+        link: value.link,
+        description: value.description,
+        imageUrl: record_opt_to_undefined(from_candid_opt_n13(_uploadFile, _downloadFile, value.imageUrl)),
+        pubDate: value.pubDate
+    };
 }
 function from_candid_record_n5(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
     id: _FeedId;
@@ -442,11 +470,14 @@ function from_candid_variant_n9(_uploadFile: (file: ExternalBlob) => Promise<Uin
 } {
     return "ok" in value ? {
         __kind__: "ok",
-        ok: value.ok
+        ok: from_candid_vec_n10(_uploadFile, _downloadFile, value.ok)
     } : "err" in value ? {
         __kind__: "err",
         err: value.err
     } : value;
+}
+function from_candid_vec_n10(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: Array<_FeedItem>): Array<FeedItem> {
+    return value.map((x)=>from_candid_FeedItem_n11(_uploadFile, _downloadFile, x));
 }
 function from_candid_vec_n3(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: Array<_FeedSourcePublic>): Array<FeedSourcePublic> {
     return value.map((x)=>from_candid_FeedSourcePublic_n4(_uploadFile, _downloadFile, x));

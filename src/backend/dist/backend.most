@@ -1,4 +1,4 @@
-// Version: 3.0.0
+// Version: 1.0.0
 type CachedResponse__1018006195 =
   {content : Text; contentType : Text; fetchedAt : Timestamp__301639476};
 type Data__159895909<T> = {var count : Nat__490723111; elements : [var ?T]};
@@ -30,30 +30,7 @@ type Node__46230540<K, V> =
 type Node__92254746<T> =
   {#internal : Internal__667636161<T>; #leaf : Leaf__520550824<T>};
 type Timestamp__301639476 = Int;
-actor ({
-  stable counters :
-    {
-      var cacheHits : Nat;
-      var cacheMisses : Nat;
-      var nextFeedId : Nat;
-      var totalQueries : Nat;
-      var whitelistEnabled : Bool
-    };
-  stable feeds :
-    {
-      var blockIndex : Nat__490723111;
-      var blocks : [var [var ?FeedSource__98391282]];
-      var elementIndex : Nat__490723111
-    };
-  in owner : Principal;
-  stable responseCache :
-    {
-      var root : Node__46230540<FeedId__721923343, CachedResponse__1018006195>;
-      var size : Nat__490723111
-    };
-  stable whitelist :
-    {var root : Node__92254746<Principal>; var size : Nat__490723111}
-}, {
+actor {
   stable counters :
     {
       var cacheHits : Nat;
@@ -75,4 +52,4 @@ actor ({
     };
   stable whitelist :
     {var root : Node__92254746<Principal>; var size : Nat__490723111}
-}) ;
+};

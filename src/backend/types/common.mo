@@ -51,6 +51,7 @@ module {
     link : Text;
     description : Text;
     pubDate : Text;
+    imageUrl : ?Text;
   };
 
   public type CacheStats = {
